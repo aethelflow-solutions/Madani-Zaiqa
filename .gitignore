@@ -11,10 +11,10 @@ build/
 # Expo & React Native (CNG Prebuild ignores generated native folders)
 .expo/
 .expo-shared/
-apps/customer-app/ios/
-apps/customer-app/android/
-apps/customer-app/.expo/
-apps/customer-app/web-build/
+customer-app/ios/
+customer-app/android/
+customer-app/.expo/
+customer-app/web-build/
 *.jks
 *.keystore
 *.p8
@@ -22,12 +22,12 @@ apps/customer-app/web-build/
 *.key
 *.mobileprovision
 *.orig.*
-apps/kitchen-kds/android/.gradle/
-apps/kitchen-kds/android/.kotlin/
-apps/kitchen-kds/android/app/.cxx/
+kitchen-kds/android/.gradle/
+kitchen-kds/android/.kotlin/
+kitchen-kds/android/app/.cxx/
 .cxx/
-apps/kitchen-kds/android/local.properties
-apps/kitchen-kds/android/app/debug.keystore
+kitchen-kds/android/local.properties
+kitchen-kds/android/app/debug.keystore
 
 # Environment & Local Secrets
 .env
@@ -38,8 +38,8 @@ apps/kitchen-kds/android/app/debug.keystore
 *.db
 *.db-wal
 *.db-shm
-apps/api/data/
-apps/api/uploads/
+backend/data/
+backend/uploads/
 
 # Logs & Test Coverage
 logs/

@@ -1,0 +1,156 @@
+# ==============================================================================
+# KitchenRoof Local & Staging Docker Compose Stack
+#
+# Default boot (`docker compose up -d --build`):
+#   Starts `api` with `DB_DRIVER=sqlite` (Node 24 `node:sqlite` WAL mode) and
+#   persistent volumes for `/app/data` and `/app/uploads`.
+#
+# Production-guard staging test (`NODE_ENV=production`):
+#   `apps/api/src/config/env.ts` rejects dev secrets, simulator flags, and
+#   missing Razorpay secrets when NODE_ENV=production. Provide strong values in
+#   `.env` (32+ char secrets incl. AGGREGATOR_WEBHOOK_SECRET, 16+ char
+#   RAZORPAY_KEY_SECRET, ENABLE_DEV_SIMULATOR=false, EXPOSE_DEV_OTP_PREVIEW=false,
+#   and TRUST_PROXY=false unless behind a single TLS proxy) before setting
+#   NODE_ENV=production.
+#
+# Mobile KDS build & signing variables (`KDS_API_BASE_URL`, `KDS_WS_BASE_URL`,
+#   `KDS_UPLOAD_STORE_FILE`, `KDS_UPLOAD_KEY_ALIAS`) live in `.env.example` for
+#   `apps/kitchen-kds` Gradle/Metro builds and are intentionally not injected
+#   into the backend API container.
+#
+# Optional infra profile (`docker compose --profile infra up -d`):
+#   Starts PostgreSQL 16 and Redis 7 for schema/network parity testing. Note that
+#   `apps/api/src/app.ts` currently wires `SqliteClient` (`PostgresClientPlaceholder`
+#   in `apps/api/src/db/postgres-client.ts` is not yet wired to `pg.Pool`).
+# ==============================================================================
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kitchenroof-api
+    ports:
+      - "${PORT:-4000}:4000"
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: "4000"
+      HOST: ${HOST:-0.0.0.0}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8081,exp://127.0.0.1:8081,http://localhost:3000}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+
+      # Persistence (SQLite is the active runtime driver; keep 1 replica)
+      DB_DRIVER: ${DB_DRIVER:-sqlite}
+      SQLITE_DB_PATH: /app/data/kitchenroof.db
+      DATABASE_URL: ${DATABASE_URL:-}
+      REDIS_URL: ${REDIS_URL:-}
+
+      # Auth & Security (replace defaults via .env when testing NODE_ENV=production)
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-only-access-secret-replace-in-production-32bytes}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-only-refresh-secret-replace-in-production-32bytes}
+      OTP_PEPPER_SECRET: ${OTP_PEPPER_SECRET:-dev-only-otp-pepper-replace-in-production-32bytes}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_SECONDS: ${REFRESH_TOKEN_TTL_SECONDS:-2592000}
+
+      # QA Simulator Flags (MUST be false in NODE_ENV=production)
+      ENABLE_DEV_SIMULATOR: ${ENABLE_DEV_SIMULATOR:-true}
+      EXPOSE_DEV_OTP_PREVIEW: ${EXPOSE_DEV_OTP_PREVIEW:-true}
+
+      # Payments & Messaging Adapters
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_sandbox_key}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-dev-only-razorpay-webhook-secret-replace-in-prod}
+      AGGREGATOR_WEBHOOK_SECRET: ${AGGREGATOR_WEBHOOK_SECRET:-dev-only-aggregator-secret-replace-in-prod-32bytes}
+      AGGREGATOR_WEBHOOK_SECRET_ZOMATO: ${AGGREGATOR_WEBHOOK_SECRET_ZOMATO:-}
+      AGGREGATOR_WEBHOOK_SECRET_SWIGGY: ${AGGREGATOR_WEBHOOK_SECRET_SWIGGY:-}
+      AGGREGATOR_WEBHOOK_SECRET_UBER_EATS: ${AGGREGATOR_WEBHOOK_SECRET_UBER_EATS:-}
+      AGGREGATOR_WEBHOOK_SECRET_DOORDASH: ${AGGREGATOR_WEBHOOK_SECRET_DOORDASH:-}
+      AGGREGATOR_WEBHOOK_SECRET_ONDC: ${AGGREGATOR_WEBHOOK_SECRET_ONDC:-}
+      AGGREGATOR_WEBHOOK_SECRET_URBANPIPER: ${AGGREGATOR_WEBHOOK_SECRET_URBANPIPER:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-sandbox}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_DLT_TEMPLATE_ID: ${MSG91_DLT_TEMPLATE_ID:-}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-sandbox}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-sandbox}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+
+      # Media & Business Policy Overrides
+      MEDIA_STORAGE_PROVIDER: ${MEDIA_STORAGE_PROVIDER:-local}
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-http://localhost:4000/uploads}
+      MEDIA_LOCAL_DIR: /app/uploads
+      SUPPORT_AUTO_CREDIT_MAX_PAISE: ${SUPPORT_AUTO_CREDIT_MAX_PAISE:-25000}
+      SUPPORT_AUTO_CREDIT_MAX_PER_30D: ${SUPPORT_AUTO_CREDIT_MAX_PER_30D:-2}
+      LOYALTY_EARN_BPS: ${LOYALTY_EARN_BPS:-500}
+    volumes:
+      - kitchenroof_sqlite_data:/app/data
+      - kitchenroof_media_uploads:/app/uploads
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["infra"]
+    container_name: kitchenroof-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kitchenroof}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kitchenroof_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-kitchenroof}
+    ports:
+      - "5432:5432"
+    volumes:
+      - kitchenroof_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-kitchenroof} -d ${POSTGRES_DB:-kitchenroof}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    profiles: ["infra"]
+    container_name: kitchenroof-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - kitchenroof_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  kitchenroof_sqlite_data:
+  kitchenroof_media_uploads:
+  kitchenroof_postgres_data:
+  kitchenroof_redis_data:

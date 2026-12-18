@@ -14,10 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify-monorepo:
-    name: Build, Typecheck, Test, Audit & JS Bundles
+  verify-backend:
+    name: Backend API (Standalone)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
 
     steps:
       - name: Checkout repository
@@ -28,44 +31,73 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:contracts
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
 
-      - name: Build shared contracts
-        run: npm run build:contracts
+  verify-customer-app:
+    name: Customer App (Standalone Expo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: customer-app
 
-      - name: Run workspace typechecks (contracts, api, customer-app, kitchen-kds)
-        run: npm run typecheck
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Build API
-        run: npm run build:api
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: customer-app/package-lock.json
 
-      - name: Run all workspace test suites (contracts, api, customer-app, kitchen-kds)
-        run: npm test
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npx expo config --type public > /dev/null
+      - run: npx expo export --platform android --output-dir "${{ runner.temp }}/expo-android-export"
 
-      - name: Security audit production dependencies (high+)
-        run: npm audit --omit=dev --audit-level=high
+  verify-kitchen-kds:
+    name: Kitchen KDS (Standalone RN)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: kitchen-kds
 
-      - name: Verify Customer App Expo public config
-        working-directory: apps/customer-app
-        run: npx expo config --type public > /dev/null
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Verify Customer App Android Hermes bundle export
-        working-directory: apps/customer-app
-        run: npx expo export --platform android --output-dir "${{ runner.temp }}/expo-android-export"
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: kitchen-kds/package-lock.json
 
-      - name: Verify Kitchen KDS Android Metro bundle export
-        run: |
-          npm run bundle:android --workspace=@kitchenroof/kitchen-kds
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - run: |
+          npm run bundle:android
           test -s /tmp/kitchenroof-kds.android.bundle
-          ls -lh /tmp/kitchenroof-kds.android.bundle
           rm -f /tmp/kitchenroof-kds.android.bundle
 
   verify-kds-android-apk:
     name: Kitchen KDS Android Gradle APK & Codegen Build
     runs-on: ubuntu-latest
-    needs: verify-monorepo
+    needs: verify-kitchen-kds
     timeout-minutes: 35
 
     steps:
@@ -77,8 +109,10 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+          cache-dependency-path: kitchen-kds/package-lock.json
 
       - name: Install dependencies & build shared contracts
+        working-directory: kitchen-kds
         run: |
           npm ci
           npm run build:contracts
@@ -89,7 +123,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK 35 & NDK 27.1
+      - name: Set up Android SDK 35/36 & NDK 27.1
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
@@ -102,10 +136,10 @@ jobs:
 
       - name: Generate ephemeral debug keystore for CI signing
         run: |
-          mkdir -p apps/kitchen-kds/android/app
-          if [ ! -f apps/kitchen-kds/android/app/debug.keystore ]; then
+          mkdir -p kitchen-kds/android/app
+          if [ ! -f kitchen-kds/android/app/debug.keystore ]; then
             keytool -genkeypair -v \
-              -keystore apps/kitchen-kds/android/app/debug.keystore \
+              -keystore kitchen-kds/android/app/debug.keystore \
               -storepass android \
               -alias androiddebugkey \
               -keypass android \
@@ -121,27 +155,30 @@ jobs:
           KDS_WS_BASE_URL: wss://staging-api.kitchenroof.in
           KDS_KITCHEN_ID: kitchen_blr_01
         run: |
-          gradle -p apps/kitchen-kds/android \
+          gradle -p kitchen-kds/android \
             :app:generateCodegenArtifactsFromSchema \
             assembleDebug \
             --no-daemon \
             --stacktrace
-          test -s apps/kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
-          ls -lh apps/kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
+          test -s kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload Kitchen KDS Debug APK artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kitchen-kds-debug-apk
-          path: apps/kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
+          path: kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
           if-no-files-found: error
 
   docker-smoke:
     name: Docker Build & Readiness Smoke Test
     runs-on: ubuntu-latest
-    needs: verify-monorepo
+    needs: verify-backend
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
 
     steps:
       - name: Checkout repository
@@ -151,7 +188,7 @@ jobs:
         run: docker compose config --quiet
 
       - name: Build API production Docker image
-        run: docker build -f apps/api/Dockerfile -t kitchenroof-api:ci .
+        run: docker build -f Dockerfile -t kitchenroof-api:ci .
 
       - name: Smoke test API container (/health/live, /health/ready & /metrics guard)
         run: |
@@ -198,13 +235,9 @@ jobs:
           done
 
           if [ "$ready" != "true" ]; then
-            echo "Container failed readiness check. Logs:"
-            docker logs kitchenroof-api-smoke || true
+            docker logs kitchenroof-api-smoke
             exit 1
           fi
 
           curl -fsS http://127.0.0.1:4000/health/live
-          echo ""
-          curl -fsS http://127.0.0.1:4000/health/ready
-          echo ""
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/metrics)" = "401"

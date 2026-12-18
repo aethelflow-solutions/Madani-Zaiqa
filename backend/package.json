@@ -1,0 +1,30 @@
+{
+  "name": "@kitchenroof/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:contracts": "rm -rf shared-contracts/dist && tsc -p shared-contracts/tsconfig.json && tsc -p shared-contracts/tsconfig.cjs.json && node shared-contracts/scripts/write-pkg-markers.mjs",
+    "test:contracts": "npm run build:contracts && tsc -p shared-contracts/tsconfig.test.json && node --test shared-contracts/dist/test/*.test.js",
+    "dev": "NODE_NO_WARNINGS=1 tsx watch src/server.ts",
+    "build": "npm run build:contracts && rm -rf dist && tsc -p tsconfig.json",
+    "start": "node --no-warnings=ExperimentalWarning dist/server.js",
+    "typecheck": "npm run build:contracts && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "npm run build:contracts && NODE_NO_WARNINGS=1 tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@kitchenroof/shared-contracts": "file:./shared-contracts",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "ws": "^8.23.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}
