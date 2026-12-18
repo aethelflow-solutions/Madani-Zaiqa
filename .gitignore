@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds & TypeScript artifacts
+dist/
+build/
+*.tsbuildinfo
+
+# Expo & React Native (CNG Prebuild ignores generated native folders)
+.expo/
+.expo-shared/
+apps/customer-app/ios/
+apps/customer-app/android/
+apps/customer-app/.expo/
+apps/customer-app/web-build/
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+apps/kitchen-kds/android/.gradle/
+apps/kitchen-kds/android/.kotlin/
+apps/kitchen-kds/android/app/.cxx/
+.cxx/
+apps/kitchen-kds/android/local.properties
+apps/kitchen-kds/android/app/debug.keystore
+
+# Environment & Local Secrets
+.env
+.env.local
+.env.*.local
+
+# SQLite & Local Storage
+*.db
+*.db-wal
+*.db-shm
+apps/api/data/
+apps/api/uploads/
+
+# Logs & Test Coverage
+logs/
+*.log
+npm-debug.log*
+coverage/
+.nyc_output/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

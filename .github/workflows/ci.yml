@@ -1,0 +1,210 @@
+name: KitchenRoof CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-monorepo:
+    name: Build, Typecheck, Test, Audit & JS Bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared contracts
+        run: npm run build:contracts
+
+      - name: Run workspace typechecks (contracts, api, customer-app, kitchen-kds)
+        run: npm run typecheck
+
+      - name: Build API
+        run: npm run build:api
+
+      - name: Run all workspace test suites (contracts, api, customer-app, kitchen-kds)
+        run: npm test
+
+      - name: Security audit production dependencies (high+)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Verify Customer App Expo public config
+        working-directory: apps/customer-app
+        run: npx expo config --type public > /dev/null
+
+      - name: Verify Customer App Android Hermes bundle export
+        working-directory: apps/customer-app
+        run: npx expo export --platform android --output-dir "${{ runner.temp }}/expo-android-export"
+
+      - name: Verify Kitchen KDS Android Metro bundle export
+        run: |
+          npm run bundle:android --workspace=@kitchenroof/kitchen-kds
+          test -s /tmp/kitchenroof-kds.android.bundle
+          ls -lh /tmp/kitchenroof-kds.android.bundle
+          rm -f /tmp/kitchenroof-kds.android.bundle
+
+  verify-kds-android-apk:
+    name: Kitchen KDS Android Gradle APK & Codegen Build
+    runs-on: ubuntu-latest
+    needs: verify-monorepo
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies & build shared contracts
+        run: |
+          npm ci
+          npm run build:contracts
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK 35 & NDK 27.1
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+
+      - name: Set up Gradle 9.4.1 (matching RN 0.88.2 toolchain)
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        with:
+          gradle-version: '9.4.1'
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Generate ephemeral debug keystore for CI signing
+        run: |
+          mkdir -p apps/kitchen-kds/android/app
+          if [ ! -f apps/kitchen-kds/android/app/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore apps/kitchen-kds/android/app/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Verify RN Codegen, KitchenHardwareModule.kt & Assemble Debug APK
+        env:
+          KDS_API_BASE_URL: https://staging-api.kitchenroof.in
+          KDS_WS_BASE_URL: wss://staging-api.kitchenroof.in
+          KDS_KITCHEN_ID: kitchen_blr_01
+        run: |
+          gradle -p apps/kitchen-kds/android \
+            :app:generateCodegenArtifactsFromSchema \
+            assembleDebug \
+            --no-daemon \
+            --stacktrace
+          test -s apps/kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh apps/kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Kitchen KDS Debug APK artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kitchen-kds-debug-apk
+          path: apps/kitchen-kds/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  docker-smoke:
+    name: Docker Build & Readiness Smoke Test
+    runs-on: ubuntu-latest
+    needs: verify-monorepo
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Validate docker-compose configuration
+        run: docker compose config --quiet
+
+      - name: Build API production Docker image
+        run: docker build -f apps/api/Dockerfile -t kitchenroof-api:ci .
+
+      - name: Smoke test API container (/health/live, /health/ready & /metrics guard)
+        run: |
+          set -euo pipefail
+          JWT_ACCESS_SECRET=$(openssl rand -hex 32)
+          JWT_REFRESH_SECRET=$(openssl rand -hex 32)
+          OTP_PEPPER_SECRET=$(openssl rand -hex 32)
+          RAZORPAY_WEBHOOK_SECRET=$(openssl rand -hex 32)
+          RAZORPAY_KEY_SECRET=$(openssl rand -hex 16)
+          AGGREGATOR_WEBHOOK_SECRET=$(openssl rand -hex 32)
+
+          docker run -d \
+            --name kitchenroof-api-smoke \
+            -p 127.0.0.1:4000:4000 \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            -v /app/data \
+            -v /app/uploads \
+            -e NODE_ENV=production \
+            -e CORS_ORIGIN=https://app.kitchenroof.in \
+            -e TRUST_PROXY=false \
+            -e ENABLE_DEV_SIMULATOR=false \
+            -e EXPOSE_DEV_OTP_PREVIEW=false \
+            -e JWT_ACCESS_SECRET="$JWT_ACCESS_SECRET" \
+            -e JWT_REFRESH_SECRET="$JWT_REFRESH_SECRET" \
+            -e OTP_PEPPER_SECRET="$OTP_PEPPER_SECRET" \
+            -e RAZORPAY_WEBHOOK_SECRET="$RAZORPAY_WEBHOOK_SECRET" \
+            -e RAZORPAY_KEY_SECRET="$RAZORPAY_KEY_SECRET" \
+            -e AGGREGATOR_WEBHOOK_SECRET="$AGGREGATOR_WEBHOOK_SECRET" \
+            kitchenroof-api:ci
+
+          cleanup() {
+            docker rm -fv kitchenroof-api-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          ready=false
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:4000/health/ready >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" != "true" ]; then
+            echo "Container failed readiness check. Logs:"
+            docker logs kitchenroof-api-smoke || true
+            exit 1
+          fi
+
+          curl -fsS http://127.0.0.1:4000/health/live
+          echo ""
+          curl -fsS http://127.0.0.1:4000/health/ready
+          echo ""
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/metrics)" = "401"

@@ -1,0 +1,67 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://dev-tunnel.kitchenroof.in",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://dev-tunnel.kitchenroof.in",
+        "EXPO_PUBLIC_KITCHEN_ID": "kitchen_blr_01"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://staging-api.kitchenroof.in",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://staging-api.kitchenroof.in",
+        "EXPO_PUBLIC_KITCHEN_ID": "kitchen_blr_01"
+      }
+    },
+    "production": {
+      "distribution": "store",
+      "channel": "production",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "ios": {
+        "simulator": false
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.kitchenroof.in",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.kitchenroof.in",
+        "EXPO_PUBLIC_KITCHEN_ID": "kitchen_blr_01",
+        "EXPO_PUBLIC_RAZORPAY_KEY_ID": "rzp_live_REPLACE_WITH_PRODUCTION_KEY_ID"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
+      },
+      "ios": {
+        "ascAppId": "REPLACE_WITH_APP_STORE_CONNECT_APP_ID",
+        "appleTeamId": "REPLACE_WITH_APPLE_TEAM_ID"
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "name": "kitchenroof-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-Brand Cloud Kitchen Platform (Prompt 1: shared-contracts, api, customer-app; Prompt 2 reserved: kitchen-kds)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:contracts": "npm run build --workspace=@kitchenroof/shared-contracts",
+    "typecheck:contracts": "npm run typecheck --workspace=@kitchenroof/shared-contracts",
+    "test:contracts": "npm run test --workspace=@kitchenroof/shared-contracts",
+    "dev:api": "npm run dev --workspace=@kitchenroof/api",
+    "build:api": "npm run build --workspace=@kitchenroof/api",
+    "typecheck:api": "npm run typecheck --workspace=@kitchenroof/api",
+    "test:api": "npm run test --workspace=@kitchenroof/api",
+    "dev:customer": "npm run start --workspace=@kitchenroof/customer-app",
+    "typecheck:customer": "npm run typecheck --workspace=@kitchenroof/customer-app",
+    "test:customer": "npm run test --workspace=@kitchenroof/customer-app",
+    "dev:kds": "npm run start --workspace=@kitchenroof/kitchen-kds",
+    "typecheck:kds": "npm run typecheck --workspace=@kitchenroof/kitchen-kds",
+    "test:kds": "npm run test --workspace=@kitchenroof/kitchen-kds",
+    "typecheck": "npm run build:contracts && npm run typecheck:api && npm run typecheck:customer && npm run typecheck:kds",
+    "test": "npm run build:contracts && npm run test:contracts && npm run test:api && npm run test:customer && npm run test:kds"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

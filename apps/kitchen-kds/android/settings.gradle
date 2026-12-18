@@ -1,0 +1,8 @@
+pluginManagement {
+    includeBuild(new File(["node", "--print", "require('path').dirname(require.resolve('@react-native/gradle-plugin/package.json'))"].execute(null, settingsDir).text.trim()).toString())
+}
+plugins { id("com.facebook.react.settings") }
+extensions.configure(com.facebook.react.ReactSettingsExtension) { ex -> ex.autolinkLibrariesFromCommand() }
+rootProject.name = 'KitchenKds'
+include ':app'
+includeBuild(new File(["node", "--print", "require('path').dirname(require.resolve('@react-native/gradle-plugin/package.json'))"].execute(null, settingsDir).text.trim()).toString())

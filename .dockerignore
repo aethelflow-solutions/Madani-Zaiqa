@@ -1,0 +1,45 @@
+# Git & CI
+.git
+.gitignore
+.github
+
+# Dependencies (reinstalled cleanly in container stages)
+node_modules
+**/node_modules
+
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+
+# Compiled outputs & caches
+dist
+**/dist
+build
+*.tsbuildinfo
+coverage
+.nyc_output
+logs
+*.log
+npm-debug.log*
+
+# Runtime SQLite databases & local uploads
+data
+apps/api/data
+apps/api/uploads
+*.db
+*.db-wal
+*.db-shm
+
+# Documentation & non-API workspace apps
+docs
+apps/customer-app
+apps/kitchen-kds
+
+# Compose & IDE files
+docker-compose.yml
+.DS_Store
+Thumbs.db
+.idea
+.vscode
+*.swp
